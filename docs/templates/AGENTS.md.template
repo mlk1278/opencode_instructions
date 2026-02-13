@@ -1,0 +1,71 @@
+# AGENTS.md - {Directory Name}
+
+<!--
+  CONSTRAINTS:
+  - Keep this file under 300 lines (ideally 150-250)
+  - Use ONLY relative paths (never absolute - project may have multiple worktrees)
+  - If subdirectories have their own AGENTS.md, point to them instead of duplicating content
+-->
+
+> Context for AI agents working in `{relative/path/from/repo-root}/`.
+
+## Purpose
+
+{1-2 sentences: What does this directory contain? What is its role in the system?}
+
+## Directory Structure
+
+```
+{directory}/
+├── {subdirectory}/    # {brief description}
+├── {file}.ts          # {brief description}
+└── ...
+```
+
+<!-- Include Key Files if directory has source files, Subdirectories if it has child dirs with AGENTS.md -->
+<!-- Many directories need BOTH sections - that's fine -->
+
+## Key Files
+
+| File | Purpose |
+|------|---------|
+| `{file}` | {what it does, what it exports} |
+
+## Subdirectories
+
+<!-- Don't duplicate child content - reference their AGENTS.md instead -->
+
+| Directory | Purpose | Details |
+|-----------|---------|---------|
+| `{subdir}/` | {1-line description} | See `{subdir}/AGENTS.md` |
+
+## Patterns
+
+{Only patterns UNIQUE to this directory level. Don't duplicate from child AGENTS.md files.}
+
+### {Pattern Name}
+
+```
+// Example code showing the pattern
+```
+
+## Commands
+
+```bash
+# Commands relevant to this directory
+```
+
+## Gotchas
+
+{Only gotchas UNIQUE to this directory level.}
+
+1. **{Gotcha title}**: {Description of the gotcha and how to avoid it}
+
+## Dependencies
+
+- **Consumes**: {What this directory depends on}
+- **Consumed by**: {What depends on this directory}
+
+---
+
+*Update this file when you add modules, discover patterns, or encounter gotchas.*

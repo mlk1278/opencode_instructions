@@ -1,0 +1,54 @@
+name: ship-story
+description: "Ship a story end-to-end: dev-story → validate → commit → code-review → fix → commit → update AGENTS.md → done"
+author: "BMad"
+
+# Critical variables from config
+config_source: "{project-root}/_bmad/bmm/config.yaml"
+output_folder: "{config_source}:output_folder"
+user_name: "{config_source}:user_name"
+communication_language: "{config_source}:communication_language"
+user_skill_level: "{config_source}:user_skill_level"
+document_output_language: "{config_source}:document_output_language"
+date: system-generated
+
+# Sprint-based paths (epic-local resolution)
+sprint_root: "{config_source}:sprint_root"
+active_sprint: "{config_source}:active_sprint"
+shared_artifacts: "{config_source}:shared_artifacts"
+
+# Backward compat (deprecated - use epic-local paths)
+planning_artifacts: "{config_source}:planning_artifacts"
+implementation_artifacts: "{config_source}:implementation_artifacts"
+
+# Workflow components
+installed_path: "{project-root}/_bmad/bmm/workflows/4-implementation/ship-story"
+instructions: "{installed_path}/instructions.xml"
+validation: "{installed_path}/checklist.md"
+template: false
+
+# Inputs (only genuinely variable items)
+variables:
+  story_path: ""  # optional: explicit story file path; if empty, auto-discovers next ready-for-dev story
+  story_key: ""   # optional: story key like "fe2-7-customer-notes-ui" (derives story_path)
+  epic: ""        # extracted from story_key or git branch (e.g., fe2)
+  epic_dir: "{sprint_root}/{active_sprint}/epic-{{epic}}"
+  status_file: "{epic_dir}/status.yaml"
+  review_mode: "subagent" # subagent gives fresh context for unbiased review
+  review_agent: "code-review-auditor" # uses .opencode/agent/code-review-auditor.md
+
+# Project commands (override in config.yaml for your stack)
+  test_command: "{test_command}"
+  typecheck_command: "{typecheck_command}"
+  lint_command: "{lint_command}"
+  e2e_command: "{e2e_command}"
+  stack_start_command: "{stack_start_command}"
+
+# Fixed behaviors (not configurable)
+# - Commits: always created when changes exist
+# - E2E tests: always run when UI/web files touched (stack started if needed)
+# - AGENTS.md: always updated after ship
+# - Dev mode: always inline (saves context)
+# - Review model: sonnet (sufficient for read-only review)
+# - Story creation: spawns subagent if no ready-for-dev story exists
+
+standalone: true

@@ -1,0 +1,240 @@
+<workflow>
+  <critical>Orchestrates: create-story (if needed) → dev-story → validate → commit → code-review → fix → commit → update AGENTS.md → done</critical>
+  <critical>All agents (including subagents) MUST read, respect, and abide by `{project-root}/AGENTS.md` before executing this workflow.</critical>
+  <critical>NEVER claim verification was done unless commands actually ran and results were observed.</critical>
+  <critical>When UI/web files are touched: stack MUST be running and E2E tests MUST pass.</critical>
+
+  <step n="1" goal="Resolve story">
+    <action>Read, respect, and abide by `{project-root}/AGENTS.md`</action>
+
+    <check if="{{story_path}} provided">
+      <action>Use {{story_path}}, derive {{story_key}} from filename</action>
+      <action>Extract {{epic}} from story_key: split on '-', take first segment (e.g., fe2-7-* -> fe2)</action>
+      <action>Set {{epic_dir}} = {{sprint_root}}/{{active_sprint}}/epic-{{epic}}</action>
+      <action>Set {{status_file}} = {{epic_dir}}/status.yaml</action>
+    </check>
+
+    <check if="{{story_key}} provided (no path)">
+      <action>Extract {{epic}} from story_key: split on '-', take first segment</action>
+      <action>Set {{epic_dir}} = {{sprint_root}}/{{active_sprint}}/epic-{{epic}}</action>
+      <action>Set {{status_file}} = {{epic_dir}}/status.yaml</action>
+      <action>Set {{story_path}} = {{epic_dir}}/{{story_key}}.md</action>
+    </check>
+
+    <check if="neither provided">
+      <action>Try infer {{sprint}} and {{epic}} from git branch: git branch --show-current</action>
+      <action>Branch patterns (in priority order):
+        1. {sprint}/epic-{epic}/* → sprint + epic (e.g., primary/epic-fe2/feature)
+        2. {sprint}/{story-key} → sprint + epic from key (e.g., primary/fe2-7-notes)
+        3. epic-{epic}/* → epic only, use active_sprint (e.g., epic-fe2/feature)
+        4. {epic}-* → epic only, use active_sprint (e.g., fe2-7-notes)
+      </action>
+      <action>If sprint inferred, override {{active_sprint}} with inferred value</action>
+
+      <check if="epic inferred">
+        <action>Set {{epic_dir}} = {{sprint_root}}/{{active_sprint}}/epic-{{epic}}</action>
+        <action>Set {{status_file}} = {{epic_dir}}/status.yaml</action>
+        <action>Load {{status_file}}, find FIRST story with status="ready-for-dev"</action>
+      </check>
+
+      <check if="no epic inferred">
+        <action>Glob {{sprint_root}}/{{active_sprint}}/epic-*/status.yaml</action>
+        <action>For each status file: find FIRST story with status="ready-for-dev"</action>
+        <check if="found">
+          <action>Extract {{epic}} from path, set {{epic_dir}} and {{status_file}}</action>
+        </check>
+      </check>
+
+      <check if="no ready-for-dev story">
+        <action>Spawn subagent to create story (saves main agent context):</action>
+        <task-invocation>
+          <tool>Task</tool>
+          <params>
+            <description>Create next story from backlog</description>
+            <prompt>
+Execute the create-story workflow at: {project-root}/_bmad/bmm/workflows/4-implementation/create-story/workflow.yaml
+
+Load the workflow.xml task runner and execute that workflow config.
+Report back the story_key, story_path, and epic of the created story.
+            </prompt>
+          </params>
+        </task-invocation>
+        <action>Re-scan for ready-for-dev story using returned story_key/path</action>
+      </check>
+      <check if="still no ready-for-dev story">
+        <ask>Provide story path to ship:</ask>
+      </check>
+      <action>Set {{story_path}} = {{epic_dir}}/{{story_key}}.md</action>
+    </check>
+
+    <action>Read story file</action>
+    <action>Verify git working directory: `git rev-parse --is-inside-work-tree`</action>
+  </step>
+
+  <step n="2" goal="Implement story">
+    <invoke-workflow path="{project-root}/_bmad/bmm/workflows/4-implementation/dev-story/workflow.yaml">
+      <param>story_file: {{story_path}}</param>
+      <param>epic: {{epic}}</param>
+      <param>status_file: {{status_file}}</param>
+    </invoke-workflow>
+
+    <check if="story Status != 'review'">
+      <action>HALT: dev-story did not complete successfully</action>
+    </check>
+  </step>
+
+  <step n="3" goal="Validate">
+    <action>Run in parallel: `{{test_command}}`, `{{typecheck_command}}`, `{{lint_command}}`</action>
+    <check if="any fail">
+      <action>Fix issues before proceeding</action>
+    </check>
+
+    <action>Check if UI/web files were touched by this story</action>
+    <check if="UI/web files touched">
+      <critical>UI/web files touched: Stack MUST be running and E2E tests MUST pass.</critical>
+      <action>Ensure stack is running: `{{stack_start_command}}`</action>
+      <action>Review terminal output for obvious runtime errors</action>
+      <action>Run E2E tests: `{{e2e_command}}`</action>
+      <critical>Manual UI smoke test is REQUIRED for UI/flow changes.</critical>
+      <action>Verify the story's Dev Agent Record contains:
+        - `## Manual UI Smoke Test` with steps performed + observed results
+        - `## Verification Evidence` including e2e command + pass summary
+      </action>
+      <check if="manual UI smoke evidence missing">
+        <action>HALT: Perform manual UI smoke test and update the story file before proceeding.</action>
+      </check>
+    </check>
+  </step>
+
+  <step n="4" goal="Commit implementation">
+    <action>Check for uncommitted changes: `git status --porcelain`</action>
+    <check if="git has changes">
+      <action>`git add -A && git commit -m "[{{story_key}}] ship: implementation"`</action>
+      <action>Store {{impl_sha}} = `git rev-parse HEAD`</action>
+    </check>
+    <check if="no changes">
+      <action>Store {{impl_sha}} = `git rev-parse HEAD` (use current HEAD)</action>
+    </check>
+  </step>
+
+  <step n="5" goal="Code review">
+    <action>Prepare review context:
+      - Commit diff: `git show {{impl_sha}} --stat`
+      - Full diff: `git diff {{impl_sha}}^..{{impl_sha}}`
+      - Story content from step 1
+    </action>
+
+    <check if="{{review_mode}} == 'subagent'">
+      <action>Invoke code-review-auditor agent using Task tool:</action>
+      <task-invocation>
+        <tool>Task</tool>
+        <params>
+          <subagent_type>code-review-auditor</subagent_type>
+          <description>Review {{story_key}} implementation</description>
+          <prompt>
+Review the implementation for story {{story_key}}.
+
+## Story/Specification
+{{story_content}}
+
+## Git Diff
+{{git_diff}}
+
+## Additional Context
+- Check Dev Agent Record section for implementation evidence
+
+Provide your findings using your standard output format.
+          </prompt>
+        </params>
+      </task-invocation>
+    </check>
+
+    <check if="{{review_mode}} == 'inline'">
+      <action>Read and apply code-review-auditor methodology from {project-root}/.opencode/agent/code-review-auditor.md</action>
+    </check>
+
+    <action>Parse auditor response to determine verdict:</action>
+    <check if="No Critical Findings AND No Important Findings">
+      <action>Verdict = PASS</action>
+      <action>Update story Status = "done"</action>
+      <action>Update {{status_file}}: {{story_key}} = "done"</action>
+      <action>Check if all stories in {{status_file}} are done -> update epic status to "done"</action>
+      <goto step="7" reason="Skip step 6 (fix cycle), proceed to AGENTS.md update" />
+    </check>
+
+    <check if="Has Critical or Important Findings">
+      <action>Verdict = NEEDS_FIXES</action>
+      <action>Fix CRITICAL and HIGH severity issues identified by auditor</action>
+      <action>Write MEDIUM and LOW issues to: {{epic_dir}}/{{story_key}}-review-notes.md</action>
+    </check>
+  </step>
+
+  <step n="6" goal="Final validation and commit fixes">
+    <action>Run: `{{test_command}} && {{typecheck_command}} && {{lint_command}}`</action>
+    <check if="UI/web files touched">
+      <action>Ensure stack is running: `{{stack_start_command}}`</action>
+      <action>Run E2E tests: `{{e2e_command}}`</action>
+    </check>
+    <action>Check for uncommitted changes: `git status --porcelain`</action>
+    <check if="git has changes">
+      <action>`git add -A && git commit -m "[{{story_key}}] ship: review fixes"`</action>
+    </check>
+    <action>Update story Status = "done"</action>
+    <action>Update {{status_file}}: {{story_key}} = "done"</action>
+    <action>Check if all stories in {{status_file}} are done -> update epic status to "done"</action>
+  </step>
+
+  <step n="7" goal="Update AGENTS.md documentation">
+    <critical>Per AGENTS.md, workflow subagents skip AGENTS.md updates during work. This step handles documentation based on final committed changes.</critical>
+
+    <action>Get directories touched by this story: `git diff --name-only {{impl_sha}}^..HEAD | xargs -I {} dirname {} | sort -u`</action>
+    <action>Filter to eligible directories (3+ files, not node_modules/dist/.next/etc)</action>
+
+    <check if="touched directories have AGENTS.md files that may need updates">
+      <action>Spawn documentation agent:</action>
+      <task-invocation>
+        <tool>Task</tool>
+        <params>
+          <subagent_type>general-purpose</subagent_type>
+          <description>Update AGENTS.md for {{story_key}}</description>
+          <prompt>
+Update AGENTS.md files based on changes from story {{story_key}}.
+
+## Changed Files
+{{git_diff_names}}
+
+## What to Update
+For each directory with significant changes:
+1. Check if AGENTS.md exists - if not, check eligibility (3+ source files)
+2. If AGENTS.md exists, verify Key Files table includes any new files
+3. Add any discovered patterns or gotchas from this implementation
+4. Propagate upward if parent descriptions became inaccurate
+
+Focus on directories: {{touched_directories}}
+
+## Rules
+- See AGENTS.md for full eligibility criteria
+- Only update if changes are meaningful (don't add trivial entries)
+- Use relative paths only
+- Keep updates minimal - don't rewrite entire files
+
+Report: list of AGENTS.md files updated (or "no updates needed")
+          </prompt>
+        </params>
+      </task-invocation>
+    </check>
+
+    <check if="no AGENTS.md updates needed">
+      <action>Log: "AGENTS.md documentation: no updates needed"</action>
+    </check>
+  </step>
+
+  <step n="8" goal="Done">
+    <output>
+Ship complete: {{story_key}}
+- Story: {{story_path}}
+- Status: done
+    </output>
+  </step>
+
+</workflow>
